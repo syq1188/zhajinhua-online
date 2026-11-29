@@ -1,0 +1,1637 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>线上炸金花 - 手机联机版</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: radial-gradient(circle at 50% 35%, #164431 0%, #0b2219 55%, #06130e 100%);
+            color: #f8fafc;
+            height: 100dvh;
+            width: 100vw;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ==================== 登录大厅（手机适配） ==================== */
+        #lobby-screen {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle at top, rgba(22, 68, 49, 0.98), rgba(6, 19, 14, 0.99));
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            padding: 12px;
+        }
+
+        .lobby-box {
+            background: linear-gradient(165deg, rgba(24, 66, 48, 0.96), rgba(11, 31, 23, 0.98));
+            border: 1.5px solid rgba(245, 197, 66, 0.55);
+            border-radius: 20px;
+            padding: 18px 18px;
+            width: 100%;
+            max-width: 420px;
+            max-height: 94dvh;
+            overflow-y: auto;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+            text-align: center;
+        }
+
+        .lobby-box h1 {
+            background: linear-gradient(135deg, #fde68a, #f59e0b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-size: 22px;
+            margin-bottom: 4px;
+            letter-spacing: 2px;
+        }
+
+        .lobby-box p {
+            color: #9ec5b3;
+            font-size: 11px;
+            margin-bottom: 12px;
+        }
+
+        .avatar-picker {
+            background: rgba(5, 16, 12, 0.45);
+            border: 1px solid rgba(245, 197, 66, 0.25);
+            border-radius: 14px;
+            padding: 10px;
+            margin-bottom: 12px;
+        }
+
+        .avatar-preview-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .avatar-frame-lg {
+            width: 76px;
+            height: 76px;
+            border-radius: 50%;
+            border: 2.5px solid #f5c542;
+            background: #0d241b;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .avatar-frame-lg img,
+        .avatar-frame-lg svg {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .upload-row {
+            display: flex;
+            gap: 6px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .upload-btn {
+            background: rgba(245, 197, 66, 0.2);
+            border: 1px solid rgba(245, 197, 66, 0.6);
+            color: #fde68a;
+            padding: 5px 11px;
+            border-radius: 16px;
+            font-size: 11px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .picker-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            margin-top: 6px;
+            font-size: 11px;
+            color: #e2b857;
+        }
+
+        .picker-row span {
+            min-width: 34px;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        .picker-btns {
+            display: flex;
+            flex: 1;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+
+        .opt-btn {
+            flex: 1;
+            min-width: 46px;
+            padding: 5px 6px;
+            font-size: 11px;
+            border-radius: 7px;
+            border: 1px solid rgba(110, 168, 138, 0.35);
+            background: rgba(13, 36, 27, 0.85);
+            color: #d8eee3;
+            cursor: pointer;
+        }
+
+        .opt-btn.active {
+            background: linear-gradient(135deg, #facc15, #eab308);
+            color: #111827;
+            border-color: #fde047;
+            font-weight: bold;
+        }
+
+        .input-group {
+            margin-bottom: 10px;
+            text-align: left;
+        }
+
+        .input-group label {
+            display: block;
+            font-size: 12px;
+            color: #e2b857;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(110, 168, 138, 0.35);
+            background: rgba(8, 23, 17, 0.9);
+            color: #fff;
+            font-size: 14px;
+            outline: none;
+        }
+
+        .input-group input:focus {
+            border-color: #facc15;
+        }
+
+        .btn-primary {
+            width: 100%;
+            padding: 11px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #facc15, #d97706);
+            color: #111827;
+            font-size: 15px;
+            font-weight: 800;
+            cursor: pointer;
+            margin-top: 4px;
+        }
+
+        /* ==================== 弹窗通用 ==================== */
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(4, 12, 9, 0.78);
+            backdrop-filter: blur(5px);
+            justify-content: center;
+            align-items: flex-end;
+            z-index: 150;
+            padding: 10px;
+        }
+
+        .modal-backdrop.center-modal {
+            align-items: center;
+        }
+
+        .sheet-box {
+            background: linear-gradient(165deg, #1b4d38, #0c2419);
+            border: 1.5px solid rgba(250, 204, 21, 0.65);
+            border-radius: 20px;
+            padding: 16px;
+            width: 100%;
+            max-width: 440px;
+            max-height: 72dvh;
+            overflow-y: auto;
+            box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.75);
+        }
+
+        .sheet-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .sheet-header h3 {
+            color: #fde047;
+            font-size: 15px;
+        }
+
+        .close-sheet-btn {
+            background: rgba(255, 255, 255, 0.12);
+            border: none;
+            color: #fff;
+            border-radius: 14px;
+            padding: 4px 10px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .quote-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .quote-modal-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(250, 204, 21, 0.4);
+            color: #fef9c3;
+            border-radius: 12px;
+            padding: 10px 12px;
+            font-size: 13px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .quote-modal-btn:active {
+            background: #facc15;
+            color: #111827;
+            font-weight: bold;
+        }
+
+        .emoji-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 8px;
+        }
+
+        .emoji-modal-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(74, 222, 128, 0.35);
+            border-radius: 12px;
+            padding: 8px 4px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            cursor: pointer;
+        }
+
+        .emoji-modal-btn .e-icon {
+            font-size: 22px;
+            line-height: 1.1;
+        }
+
+        .emoji-modal-btn .e-name {
+            font-size: 9px;
+            color: #c7ebd9;
+            white-space: nowrap;
+            overflow: hidden;
+            max-width: 100%;
+        }
+
+        .gameover-box, .avatar-modal-box {
+            background: linear-gradient(165deg, #1b4d38, #0c2419);
+            border: 1.5px solid rgba(250, 204, 21, 0.7);
+            border-radius: 20px;
+            padding: 20px;
+            width: 100%;
+            max-width: 420px;
+            text-align: center;
+        }
+
+        .gameover-box h2, .avatar-modal-box h3 {
+            color: #fde047;
+            margin-bottom: 6px;
+            font-size: 18px;
+        }
+
+        .gameover-sub {
+            color: #a7d1bc;
+            font-size: 12px;
+            margin-bottom: 14px;
+        }
+
+        .ranking-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 14px;
+            max-height: 48dvh;
+            overflow-y: auto;
+        }
+
+        .ranking-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(6, 18, 13, 0.65);
+            border: 1px solid rgba(250, 204, 21, 0.25);
+            padding: 8px 10px;
+            border-radius: 10px;
+            font-size: 13px;
+            gap: 8px;
+        }
+
+        .ranking-item.rank-1 {
+            background: rgba(250, 204, 21, 0.16);
+            border-color: #facc15;
+            font-weight: bold;
+        }
+
+        .rank-badge {
+            color: #fde047;
+            font-weight: bold;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        .rank-name {
+            flex: 1;
+            text-align: left;
+            word-break: break-all;
+            line-height: 1.2;
+        }
+
+        .rank-chips {
+            color: #fde047;
+            font-weight: bold;
+            white-space: nowrap;
+            font-size: 12px;
+        }
+
+        #wait-host-tip {
+            color: #fde047;
+            font-size: 13px;
+            padding: 8px;
+            background: rgba(0, 0, 0, 0.35);
+            border-radius: 10px;
+        }
+
+        /* ==================== 顶部栏（手机紧凑） ==================== */
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 6px 10px;
+            background: rgba(5, 16, 12, 0.82);
+            border-bottom: 1px solid rgba(250, 204, 21, 0.2);
+            gap: 6px;
+            z-index: 20;
+        }
+
+        .top-group {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+
+        .room-badge {
+            background: rgba(250, 204, 21, 0.14);
+            border: 1px solid rgba(250, 204, 21, 0.5);
+            padding: 3px 8px;
+            border-radius: 14px;
+            font-size: 11px;
+            color: #fde047;
+        }
+
+        .round-badge {
+            background: rgba(34, 197, 94, 0.18);
+            border: 1px solid rgba(74, 222, 128, 0.55);
+            padding: 3px 8px;
+            border-radius: 14px;
+            font-size: 11px;
+            color: #86efac;
+            font-weight: bold;
+        }
+
+        .mini-btn {
+            background: rgba(255, 255, 255, 0.09);
+            border: 1px solid rgba(134, 239, 172, 0.35);
+            color: #e6f6ee;
+            padding: 3px 8px;
+            border-radius: 14px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+
+        .mini-btn.muted {
+            border-color: #f87171;
+            color: #fca5a5;
+        }
+
+        #turn-prompt-banner {
+            display: none;
+            background: linear-gradient(90deg, #ca8a04, #facc15, #ca8a04);
+            color: #111827;
+            font-weight: 800;
+            font-size: 12px;
+            text-align: center;
+            padding: 5px 10px;
+            z-index: 25;
+        }
+
+        /* ==================== 手机牌桌与座位网格 ==================== */
+        .mobile-table-area {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .center-panel {
+            background: radial-gradient(ellipse at center, #1c6b47 0%, #10402a 100%);
+            border: 2px solid rgba(250, 204, 21, 0.45);
+            border-radius: 16px;
+            padding: 10px 12px;
+            text-align: center;
+            box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.5), 0 6px 18px rgba(0, 0, 0, 0.45);
+        }
+
+        .pot-row {
+            display: flex;
+            justify-content: center;
+            align-items: baseline;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .pot-display {
+            font-size: 19px;
+            font-weight: 800;
+            color: #fde047;
+        }
+
+        .bet-display {
+            font-size: 11px;
+            color: #c2e5d3;
+        }
+
+        .logs-box {
+            margin-top: 6px;
+            font-size: 11px;
+            color: #ecfdf5;
+            text-align: left;
+            background: rgba(0, 0, 0, 0.34);
+            padding: 6px 8px;
+            border-radius: 8px;
+            max-height: 58px;
+            overflow-y: auto;
+            line-height: 1.4;
+        }
+
+        #start-btn {
+            margin-top: 8px;
+            padding: 7px 20px;
+            background: linear-gradient(135deg, #22c55e, #15803d);
+            color: #fff;
+            border: 1.5px solid #fde047;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .seats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            padding-bottom: 6px;
+        }
+
+        .seat {
+            position: relative;
+            background: linear-gradient(165deg, rgba(16, 39, 29, 0.96), rgba(8, 21, 15, 0.98));
+            border: 1.5px solid rgba(110, 168, 138, 0.42);
+            border-radius: 14px;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+        }
+
+        .seat.is-me {
+            grid-column: span 2;
+            border-color: rgba(250, 204, 21, 0.55);
+            background: linear-gradient(165deg, rgba(22, 54, 39, 0.96), rgba(10, 27, 19, 0.98));
+        }
+
+        .seat.active-turn {
+            border-color: #facc15;
+            box-shadow: 0 0 18px rgba(250, 204, 21, 0.8);
+        }
+
+        .seat.folded, .seat.eliminated {
+            opacity: 0.52;
+            filter: grayscale(75%);
+        }
+
+        .seat.compare-target {
+            border-color: #fb7185;
+            box-shadow: 0 0 18px rgba(251, 113, 133, 0.85);
+            cursor: pointer;
+        }
+
+        .bubble-stack {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .quote-bubble {
+            background: #fef9c3;
+            color: #111827;
+            border: 1.5px solid #eab308;
+            border-radius: 10px;
+            padding: 2px 7px;
+            font-size: 11px;
+            font-weight: bold;
+            max-width: 100%;
+            word-break: break-all;
+        }
+
+        .emoji-bubble {
+            background: rgba(255, 255, 255, 0.96);
+            color: #111827;
+            border: 1.5px solid #22c55e;
+            border-radius: 10px;
+            padding: 2px 7px;
+            font-size: 12px;
+            font-weight: bold;
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+        }
+
+        .player-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .avatar-frame-seat {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: 2px solid #f5c542;
+            background: #0b1f17;
+            overflow: hidden;
+            flex-shrink: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .seat.is-me .avatar-frame-seat {
+            width: 50px;
+            height: 50px;
+        }
+
+        .avatar-frame-seat img,
+        .avatar-frame-seat svg {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .avatar-frame-rank {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: 1.5px solid #f5c542;
+            background: #0b1f17;
+            overflow: hidden;
+            flex-shrink: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .avatar-frame-rank img,
+        .avatar-frame-rank svg {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .player-meta {
+            flex: 1;
+            min-width: 0;
+            text-align: left;
+        }
+
+        .player-name {
+            font-weight: 700;
+            color: #ffffff;
+            font-size: 12px;
+            line-height: 1.25;
+            word-break: break-all;
+        }
+
+        .player-chips {
+            color: #fde047;
+            font-weight: 800;
+            font-size: 12px;
+        }
+
+        .seat-bottom-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .status-tag {
+            display: inline-block;
+            font-size: 10px;
+            padding: 2px 7px;
+            border-radius: 9px;
+            background: rgba(52, 99, 77, 0.55);
+            color: #c7ebd9;
+        }
+
+        .status-tag.looked { background: rgba(217, 119, 6, 0.85); color: #fff; }
+        .status-tag.folded { background: rgba(153, 27, 27, 0.85); color: #fecaca; }
+        .status-tag.winner { background: rgba(21, 128, 61, 0.92); color: #fde047; font-weight: bold; }
+
+        .cards-row {
+            display: flex;
+            gap: 4px;
+        }
+
+        .card {
+            width: 34px;
+            height: 46px;
+            border-radius: 5px;
+            background: #ffffff;
+            color: #111827;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 12px;
+            border: 1px solid #d1d5db;
+        }
+
+        .seat.is-me .card {
+            width: 44px;
+            height: 60px;
+            font-size: 15px;
+        }
+
+        .card.flip-reveal {
+            animation: cardFlipIn 0.3s ease-out;
+        }
+
+        @keyframes cardFlipIn {
+            0% { transform: rotateY(90deg); background: #2563eb; }
+            100% { transform: rotateY(0deg); }
+        }
+
+        .card.red { color: #dc2626; }
+        .card.joker {
+            background: linear-gradient(135deg, #fffbeb, #fde68a);
+            border: 1px solid #eab308;
+            color: #b45309;
+            font-size: 10px;
+        }
+
+        .card.back {
+            background: repeating-linear-gradient(
+                45deg,
+                #1d4ed8,
+                #1d4ed8 4px,
+                #1e3a8a 4px,
+                #1e3a8a 8px
+            );
+            border: 1.5px solid #e2e8f0;
+        }
+
+        /* ==================== 底部操作栏（唤醒弹窗） ==================== */
+        .bottom-dock {
+            background: rgba(5, 16, 12, 0.88);
+            border-top: 1px solid rgba(250, 204, 21, 0.28);
+            padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            position: relative;
+            z-index: 20;
+        }
+
+        .bottom-dock.my-turn-dock {
+            background: rgba(120, 53, 15, 0.52);
+            border-top-color: #facc15;
+        }
+
+        .action-bar {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 6px;
+        }
+
+        .action-btn {
+            padding: 9px 4px;
+            border: none;
+            border-radius: 9px;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+            color: #fff;
+        }
+
+        .action-btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+
+        .btn-look { background: #0284c7; }
+        .btn-fold { background: #dc2626; }
+        .btn-call { background: #16a34a; }
+        .btn-raise { background: #d97706; }
+        .btn-compare { background: #7c3aed; }
+
+        .popup-triggers {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .trigger-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(250, 204, 21, 0.45);
+            color: #fef9c3;
+            border-radius: 10px;
+            padding: 6px 10px;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .trigger-btn:active {
+            background: rgba(250, 204, 21, 0.25);
+        }
+
+        #raise-panel {
+            display: none;
+            position: absolute;
+            bottom: 92px;
+            left: 10px;
+            right: 10px;
+            background: #10261d;
+            border: 1.5px solid #facc15;
+            border-radius: 14px;
+            padding: 10px;
+            gap: 6px;
+            flex-wrap: wrap;
+            justify-content: center;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.8);
+            z-index: 30;
+        }
+
+        .raise-option {
+            padding: 7px 10px;
+            background: #d97706;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .raise-option:disabled {
+            background: #4b5563;
+            opacity: 0.5;
+        }
+
+        #toast {
+            position: fixed;
+            top: 56px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(220, 38, 38, 0.94);
+            color: #fff;
+            padding: 8px 16px;
+            border-radius: 18px;
+            font-size: 12px;
+            font-weight: bold;
+            display: none;
+            z-index: 200;
+            max-width: 90vw;
+            text-align: center;
+        }
+
+        #compare-tip {
+            display: none;
+            position: fixed;
+            top: 66px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #7c3aed;
+            color: #fff;
+            padding: 8px 16px;
+            border-radius: 18px;
+            font-size: 12px;
+            font-weight: bold;
+            z-index: 50;
+            border: 1.5px solid #facc15;
+            max-width: 92vw;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <input type="file" id="avatar-file-input" accept="image/*" style="display:none;" onchange="handlePhotoUpload(event)">
+
+    <!-- 登录大厅 -->
+    <div id="lobby-screen">
+        <div class="lobby-box">
+            <h1>♠ 线上炸金花 ♦</h1>
+            <p>54张牌(含大小王百搭) · 初始10000分 · 最高加注500</p>
+
+            <div class="avatar-picker">
+                <div class="avatar-preview-wrap">
+                    <div class="avatar-frame-lg" id="lobby-avatar-preview"></div>
+                    <div class="upload-row">
+                        <button type="button" class="upload-btn" onclick="triggerPhotoUpload()">📷 上传照片</button>
+                        <button type="button" class="upload-btn" onclick="usePresetAvatar()">🎨 预设形象</button>
+                    </div>
+                </div>
+                <div class="picker-row">
+                    <span>肤色</span>
+                    <div class="picker-btns">
+                        <button type="button" class="opt-btn" data-skin="white" onclick="pickAvatar('skin', 'white')">白肤</button>
+                        <button type="button" class="opt-btn active" data-skin="yellow" onclick="pickAvatar('skin', 'yellow')">黄肤</button>
+                        <button type="button" class="opt-btn" data-skin="black" onclick="pickAvatar('skin', 'black')">黑肤</button>
+                    </div>
+                </div>
+                <div class="picker-row">
+                    <span>发型</span>
+                    <div class="picker-btns">
+                        <button type="button" class="opt-btn" data-hair="bald" onclick="pickAvatar('hair', 'bald')">光头</button>
+                        <button type="button" class="opt-btn active" data-hair="buzz" onclick="pickAvatar('hair', 'buzz')">短平头</button>
+                        <button type="button" class="opt-btn" data-hair="bangs" onclick="pickAvatar('hair', 'bangs')">齐刘海</button>
+                        <button type="button" class="opt-btn" data-hair="part" onclick="pickAvatar('hair', 'part')">分头</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label>你的游戏昵称</label>
+                <input type="text" id="player-name" placeholder="输入昵称" maxlength="14">
+            </div>
+            <div class="input-group">
+                <label>房间号</label>
+                <input type="text" id="room-id" placeholder="例如：8888" maxlength="8">
+            </div>
+            <button class="btn-primary" onclick="joinRoom()">进入牌桌</button>
+        </div>
+    </div>
+
+    <!-- 快捷语录唤醒弹窗 -->
+    <div class="modal-backdrop" id="quote-modal" onclick="closePopupOnBackdrop(event, 'quote-modal')">
+        <div class="sheet-box">
+            <div class="sheet-header">
+                <h3>💬 选择快捷语录</h3>
+                <button type="button" class="close-sheet-btn" onclick="closeModal('quote-modal')">关闭</button>
+            </div>
+            <div class="quote-grid" id="quote-modal-list"></div>
+        </div>
+    </div>
+
+    <!-- 微信表情包唤醒弹窗 -->
+    <div class="modal-backdrop" id="emoji-modal" onclick="closePopupOnBackdrop(event, 'emoji-modal')">
+        <div class="sheet-box">
+            <div class="sheet-header">
+                <h3>😄 微信表情包</h3>
+                <button type="button" class="close-sheet-btn" onclick="closeModal('emoji-modal')">关闭</button>
+            </div>
+            <div class="emoji-grid" id="emoji-modal-list"></div>
+        </div>
+    </div>
+
+    <!-- 牌桌内换头像弹窗 -->
+    <div class="modal-backdrop center-modal" id="avatar-modal">
+        <div class="avatar-modal-box">
+            <h3>更换头像</h3>
+            <div class="avatar-preview-wrap">
+                <div class="avatar-frame-lg" id="modal-avatar-preview"></div>
+                <div class="upload-row">
+                    <button type="button" class="upload-btn" onclick="triggerPhotoUpload()">📷 上传照片</button>
+                    <button type="button" class="upload-btn" onclick="usePresetAvatar()">🎨 预设形象</button>
+                </div>
+            </div>
+            <div class="picker-row">
+                <span>肤色</span>
+                <div class="picker-btns">
+                    <button type="button" class="opt-btn" data-skin="white" onclick="pickAvatar('skin', 'white')">白肤</button>
+                    <button type="button" class="opt-btn" data-skin="yellow" onclick="pickAvatar('skin', 'yellow')">黄肤</button>
+                    <button type="button" class="opt-btn" data-skin="black" onclick="pickAvatar('skin', 'black')">黑肤</button>
+                </div>
+            </div>
+            <div class="picker-row">
+                <span>发型</span>
+                <div class="picker-btns">
+                    <button type="button" class="opt-btn" data-hair="bald" onclick="pickAvatar('hair', 'bald')">光头</button>
+                    <button type="button" class="opt-btn" data-hair="buzz" onclick="pickAvatar('hair', 'buzz')">短平头</button>
+                    <button type="button" class="opt-btn" data-hair="bangs" onclick="pickAvatar('hair', 'bangs')">齐刘海</button>
+                    <button type="button" class="opt-btn" data-hair="part" onclick="pickAvatar('hair', 'part')">分头</button>
+                </div>
+            </div>
+            <button class="btn-primary" style="margin-top:12px;" onclick="closeModal('avatar-modal')">完成</button>
+        </div>
+    </div>
+
+    <!-- 结算排行榜弹窗 -->
+    <div class="modal-backdrop center-modal" id="gameover-modal">
+        <div class="gameover-box">
+            <h2>🏆 最终积分排行榜</h2>
+            <p class="gameover-sub">场上可战玩家已不足 3 人，本场对局结束</p>
+            <div class="ranking-list" id="ranking-list"></div>
+            <button class="btn-primary" id="restart-match-btn" style="display:none;" onclick="restartMatch()">🔄 重新开局（重置10000积分）</button>
+            <div id="wait-host-tip" style="display:none;">等待房主点击“重新开局”...</div>
+        </div>
+    </div>
+
+    <div id="toast"></div>
+    <div id="compare-tip">⚔️ 点击牌桌上闪烁的玩家卡片进行比牌</div>
+
+    <div class="top-bar">
+        <div class="top-group">
+            <div class="room-badge">房号:<strong id="display-room-id">-</strong> (<span id="player-count">0</span>/6)</div>
+            <div class="round-badge">第<span id="top-round-count">1</span>轮</div>
+        </div>
+        <div class="top-group">
+            <button class="mini-btn" id="edit-avatar-btn" style="display:none;" onclick="openAvatarModal()">📷头像</button>
+            <button class="mini-btn" id="sound-toggle-btn" onclick="toggleSound()">🔊音效</button>
+            <button class="mini-btn" id="voice-toggle-btn" onclick="toggleVoice()">🗣️播报</button>
+        </div>
+    </div>
+
+    <div id="turn-prompt-banner">👉 轮到你出牌了！请选择操作</div>
+
+    <div class="mobile-table-area">
+        <div class="center-panel">
+            <div class="pot-row">
+                <div class="pot-display">底池：<span id="pot-amount">0</span></div>
+                <div class="bet-display">单注：<span id="current-bet">10</span>（闷<span id="blind-bet">5</span>）· 上限500</div>
+            </div>
+            <div class="logs-box" id="logs-box">等待玩家加入房间...</div>
+            <button id="start-btn" style="display:none;" onclick="startGame()">开始游戏</button>
+        </div>
+
+        <div class="seats-grid" id="seats-container"></div>
+    </div>
+
+    <div class="bottom-dock" id="bottom-dock">
+        <div id="raise-panel"></div>
+        <div class="action-bar">
+            <button class="action-btn btn-look" id="btn-look" onclick="sendAction('look')" disabled>👀看牌</button>
+            <button class="action-btn btn-call" id="btn-call" onclick="sendAction('call')" disabled>💰跟注</button>
+            <button class="action-btn btn-raise" id="btn-raise" onclick="toggleRaisePanel()" disabled>🔥加注</button>
+            <button class="action-btn btn-compare" id="btn-compare" onclick="toggleCompareMode()" disabled>⚔️比牌</button>
+            <button class="action-btn btn-fold" id="btn-fold" onclick="sendAction('fold')" disabled>🏳️弃牌</button>
+        </div>
+        <div class="popup-triggers">
+            <button type="button" class="trigger-btn" onclick="openModal('quote-modal')">💬 快捷语录</button>
+            <button type="button" class="trigger-btn" onclick="openModal('emoji-modal')">😄 微信表情</button>
+        </div>
+    </div>
+
+    <script>
+        const socket = typeof io === 'function' ? io() : null;
+        let myId = null;
+        let currentState = null;
+        let isCompareMode = false;
+        let selectedAvatar = { type: 'preset', skin: 'yellow', hair: 'buzz', photoData: null };
+        let activeQuotes = {};
+        let activeEmojis = {};
+
+        let revealedCardCount = 0;
+        let flipTimers = [];
+        let lastSeenLooked = false;
+        let lastGameStatus = 'WAITING';
+        let lastTurnPlayerId = null;
+
+        let audioCtx = null;
+        let soundEnabled = true;
+        let voiceEnabled = true;
+        let currentVoiceAudio = null;
+        const VOICE_FILES = {};
+
+        function getAudioContext() {
+            if (!soundEnabled) return null;
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+            return audioCtx;
+        }
+
+        function playTone(freq, duration, type = 'sine', delay = 0, gainPeak = 0.14) {
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const startTime = ctx.currentTime + delay;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, startTime);
+            gain.gain.setValueAtTime(0.0001, startTime);
+            gain.gain.exponentialRampToValueAtTime(gainPeak, startTime + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(startTime);
+            osc.stop(startTime + duration + 0.02);
+        }
+
+        const SFX = {
+            deal() {
+                playTone(520, 0.07, 'triangle', 0, 0.12);
+                playTone(660, 0.07, 'triangle', 0.07, 0.12);
+                playTone(780, 0.08, 'triangle', 0.14, 0.12);
+            },
+            flipCard(cardIndex = 0) {
+                playTone(580 + cardIndex * 110, 0.08, 'sine', 0, 0.15);
+            },
+            turnAlert() {
+                playTone(660, 0.1, 'sine', 0, 0.16);
+                playTone(880, 0.14, 'sine', 0.11, 0.16);
+            },
+            call() {
+                playTone(740, 0.08, 'triangle', 0, 0.15);
+                playTone(987, 0.09, 'triangle', 0.07, 0.13);
+            },
+            raise() {
+                playTone(600, 0.08, 'sawtooth', 0, 0.12);
+                playTone(800, 0.08, 'sawtooth', 0.07, 0.13);
+                playTone(1046, 0.14, 'triangle', 0.14, 0.16);
+            },
+            compare() {
+                playTone(440, 0.1, 'square', 0, 0.1);
+                playTone(554, 0.1, 'square', 0.09, 0.1);
+                playTone(659, 0.16, 'square', 0.18, 0.12);
+            },
+            fold() {
+                playTone(360, 0.12, 'sine', 0, 0.12);
+                playTone(250, 0.18, 'sine', 0.1, 0.12);
+            },
+            quote() {
+                playTone(784, 0.07, 'sine', 0, 0.12);
+                playTone(1046, 0.1, 'sine', 0.06, 0.12);
+            },
+            win() {
+                playTone(523.25, 0.12, 'triangle', 0, 0.16);
+                playTone(659.25, 0.12, 'triangle', 0.12, 0.16);
+                playTone(783.99, 0.12, 'triangle', 0.24, 0.16);
+                playTone(1046.5, 0.26, 'triangle', 0.36, 0.18);
+            }
+        };
+
+        function speakQuote(text) {
+            if (!voiceEnabled || !text) return;
+            if (currentVoiceAudio) {
+                currentVoiceAudio.pause();
+                currentVoiceAudio = null;
+            }
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            if (VOICE_FILES[text]) {
+                const audio = new Audio(VOICE_FILES[text]);
+                currentVoiceAudio = audio;
+                audio.play().catch(() => {});
+                return;
+            }
+            if ('speechSynthesis' in window) {
+                const utter = new SpeechSynthesisUtterance(text);
+                utter.lang = 'zh-CN';
+                utter.rate = text.includes('快点') ? 1.25 : 1.1;
+                utter.pitch = text.includes('快点') ? 1.15 : 1.0;
+                window.speechSynthesis.speak(utter);
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const btn = document.getElementById('sound-toggle-btn');
+            btn.innerText = soundEnabled ? '🔊音效' : '🔇静音';
+            btn.classList.toggle('muted', !soundEnabled);
+            if (soundEnabled) {
+                getAudioContext();
+                SFX.quote();
+            }
+        }
+
+        function toggleVoice() {
+            voiceEnabled = !voiceEnabled;
+            const btn = document.getElementById('voice-toggle-btn');
+            btn.innerText = voiceEnabled ? '🗣️播报' : '🤐关播';
+            btn.classList.toggle('muted', !voiceEnabled);
+            if (voiceEnabled) speakQuote('语录播报已开启');
+            else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        }
+
+        const QUOTES = [
+            '快点吧我等的花都谢了',
+            '哥狂哥有理，你狂哥揍你',
+            '我就是这么无敌',
+            '先闷为敬，胆小别跟',
+            '手气来了挡不住',
+            '底牌亮出来吓你一跳',
+            '别慌，稳住我们能赢',
+            '这把牌有点意思啊'
+        ];
+
+        const WECHAT_EMOJI_LIST = [
+            { tag: '[微笑]', icon: '🙂' }, { tag: '[偷笑]', icon: '🤭' },
+            { tag: '[憨笑]', icon: '😄' }, { tag: '[破涕为笑]', icon: '😂' },
+            { tag: '[捂脸]', icon: '🤦' }, { tag: '[奸笑]', icon: '😏' },
+            { tag: '[机智]', icon: '🤓' }, { tag: '[皱眉]', icon: '😟' },
+            { tag: '[叹气]', icon: '😮‍💨' }, { tag: '[流泪]', icon: '😭' },
+            { tag: '[委屈]', icon: '🥺' }, { tag: '[傲慢]', icon: '😤' },
+            { tag: '[白眼]', icon: '🙄' }, { tag: '[发呆]', icon: '😶' },
+            { tag: '[汗]', icon: '😅' }, { tag: '[冷汗]', icon: '😰' },
+            { tag: '[晕]', icon: '😵' }, { tag: '[衰]', icon: '🫠' },
+            { tag: '[敲打]', icon: '🔨' }, { tag: '[炸弹]', icon: '💣' },
+            { tag: '[吃瓜]', icon: '🍉' }, { tag: '[旺柴]', icon: '🐕' },
+            { tag: '[庆祝]', icon: '🎉' }, { tag: '[抱拳]', icon: '🫡' }
+        ];
+
+        function getEmojiIconByTag(tag) {
+            return WECHAT_EMOJI_LIST.find(e => e.tag === tag)?.icon || '😄';
+        }
+
+        function openModal(id) {
+            getAudioContext();
+            document.getElementById(id).style.display = 'flex';
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+
+        function closePopupOnBackdrop(event, id) {
+            if (event.target.id === id) closeModal(id);
+        }
+
+        function initPopups() {
+            const qList = document.getElementById('quote-modal-list');
+            QUOTES.forEach(q => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'quote-modal-btn';
+                btn.innerText = q;
+                btn.onclick = () => {
+                    getAudioContext();
+                    speakQuote(q);
+                    if (socket) socket.emit('sendQuote', q);
+                    closeModal('quote-modal');
+                };
+                qList.appendChild(btn);
+            });
+
+            const eList = document.getElementById('emoji-modal-list');
+            WECHAT_EMOJI_LIST.forEach(item => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'emoji-modal-btn';
+                btn.innerHTML = `<span class="e-icon">${item.icon}</span><span class="e-name">${item.tag.replace(/[\[\]]/g, '')}</span>`;
+                btn.onclick = () => {
+                    getAudioContext();
+                    SFX.quote();
+                    if (socket) socket.emit('sendEmoji', item.tag);
+                    closeModal('emoji-modal');
+                };
+                eList.appendChild(btn);
+            });
+        }
+
+        const SKIN_COLORS = { white: '#fff1e6', yellow: '#f2be78', black: '#4a2e20' };
+        const HAIR_COLORS = { white: '#6b4423', yellow: '#18181b', black: '#09090b' };
+
+        function triggerPhotoUpload() {
+            getAudioContext();
+            document.getElementById('avatar-file-input').value = '';
+            document.getElementById('avatar-file-input').click();
+        }
+
+        function handlePhotoUpload(event) {
+            const file = event.target.files?.[0];
+            if (!file || !file.type.startsWith('image/')) {
+                return showToast('请选择图片文件！');
+            }
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 180;
+                    canvas.height = 180;
+                    const ctx = canvas.getContext('2d');
+                    const side = Math.min(img.width, img.height);
+                    ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 180, 180);
+                    selectedAvatar = { ...selectedAvatar, type: 'photo', photoData: canvas.toDataURL('image/jpeg', 0.78) };
+                    syncAvatarUI();
+                    if (currentState && socket) socket.emit('updateAvatar', selectedAvatar);
+                    showToast('头像已更新！');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function usePresetAvatar() {
+            getAudioContext();
+            selectedAvatar = { ...selectedAvatar, type: 'preset' };
+            syncAvatarUI();
+            if (currentState && socket) socket.emit('updateAvatar', selectedAvatar);
+        }
+
+        function renderAvatarInner(avatar) {
+            const av = avatar || { type: 'preset', skin: 'yellow', hair: 'buzz' };
+            if (av.type === 'photo' && av.photoData) {
+                return `<img src="${av.photoData}" alt="头像">`;
+            }
+            const skin = av.skin || 'yellow';
+            const hair = av.hair || 'buzz';
+            const skinColor = SKIN_COLORS[skin] || SKIN_COLORS.yellow;
+            const hairColor = HAIR_COLORS[skin] || HAIR_COLORS.yellow;
+            let hairLayer = '';
+            if (hair === 'bald') {
+                hairLayer = `<path d="M22 17 Q32 13 40 18" stroke="rgba(255,255,255,0.55)" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+            } else if (hair === 'buzz') {
+                hairLayer = `<path d="M16 27 L16 14 Q32 10 48 14 L48 27 Q44 20 32 20 Q20 20 16 27 Z" fill="${hairColor}"/><rect x="17" y="13" width="30" height="5" rx="2" fill="${hairColor}"/>`;
+            } else if (hair === 'bangs') {
+                hairLayer = `<path d="M15 40 L15 20 Q32 8 49 20 L49 40 L45 40 L44 26 L19 26 L18 40 Z" fill="${hairColor}"/><rect x="19" y="18" width="26" height="10" rx="2" fill="${hairColor}"/>`;
+            } else if (hair === 'part') {
+                hairLayer = `<path d="M15 36 L15 19 Q32 8 49 19 L49 36 L45 36 L44 23 L35 20 L33 27 L30 20 L19 24 L18 36 Z" fill="${hairColor}"/><line x1="32" y1="13" x2="31" y2="25" stroke="${skinColor}" stroke-width="2"/>`;
+            }
+            return `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M10 62 C12 46, 52 46, 54 62 Z" fill="#1e3a8a"/><path d="M24 47 L40 47 L38 54 L26 54 Z" fill="${skinColor}"/><rect x="18" y="16" width="28" height="30" rx="13" fill="${skinColor}"/>${hairLayer}<circle cx="26.5" cy="34" r="2.2" fill="#111827"/><circle cx="37.5" cy="34" r="2.2" fill="#111827"/><path d="M27.5 41 Q32 44.5 36.5 41" stroke="#111827" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
+        }
+
+        function syncAvatarUI() {
+            const inner = renderAvatarInner(selectedAvatar);
+            document.getElementById('lobby-avatar-preview').innerHTML = inner;
+            document.getElementById('modal-avatar-preview').innerHTML = inner;
+            const isPreset = selectedAvatar.type !== 'photo';
+            document.querySelectorAll('[data-skin]').forEach(btn => btn.classList.toggle('active', isPreset && btn.dataset.skin === selectedAvatar.skin));
+            document.querySelectorAll('[data-hair]').forEach(btn => btn.classList.toggle('active', isPreset && btn.dataset.hair === selectedAvatar.hair));
+        }
+
+        function pickAvatar(type, value) {
+            getAudioContext();
+            selectedAvatar = { ...selectedAvatar, type: 'preset', [type]: value };
+            syncAvatarUI();
+            if (currentState && socket) socket.emit('updateAvatar', selectedAvatar);
+        }
+
+        function openAvatarModal() {
+            getAudioContext();
+            syncAvatarUI();
+            openModal('avatar-modal');
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.style.display = 'block';
+            setTimeout(() => { toast.style.display = 'none'; }, 2600);
+        }
+
+        function joinRoom() {
+            getAudioContext();
+            const name = document.getElementById('player-name').value.trim();
+            const room = document.getElementById('room-id').value.trim();
+            if (!name || !room) return showToast('请输入昵称和房间号！');
+            if (!socket) return showToast('未连接游戏服务器！');
+            socket.emit('joinRoom', { roomId: room, playerName: name, avatar: selectedAvatar });
+            document.getElementById('lobby-screen').style.display = 'none';
+            document.getElementById('edit-avatar-btn').style.display = 'inline-block';
+            SFX.quote();
+        }
+
+        function startGame() {
+            getAudioContext();
+            if (socket) socket.emit('startGame');
+        }
+
+        function restartMatch() {
+            getAudioContext();
+            if (socket) socket.emit('restartMatch');
+        }
+
+        function sendAction(action, extra = {}) {
+            getAudioContext();
+            isCompareMode = false;
+            document.getElementById('compare-tip').style.display = 'none';
+            document.getElementById('raise-panel').style.display = 'none';
+            if (action === 'call') SFX.call();
+            else if (action === 'raise') SFX.raise();
+            else if (action === 'compare') SFX.compare();
+            else if (action === 'fold') SFX.fold();
+            if (socket) socket.emit('playerAction', { action, ...extra });
+        }
+
+        function toggleRaisePanel() {
+            getAudioContext();
+            const panel = document.getElementById('raise-panel');
+            if (panel.style.display === 'flex') {
+                panel.style.display = 'none';
+                return;
+            }
+            if (!currentState) return;
+            const me = currentState.players.find(p => p.id === myId);
+            if (!me) return;
+            const options = [20, 40, 60, 80, 100, 200, 500];
+            panel.innerHTML = '';
+            options.forEach(baseVal => {
+                const btn = document.createElement('button');
+                btn.className = 'raise-option';
+                const cost = me.hasLooked ? baseVal : Math.ceil(baseVal / 2);
+                btn.innerText = `单注${baseVal}(付${cost})`;
+                btn.disabled = baseVal <= currentState.currentBet || me.chips < cost;
+                btn.onclick = () => sendAction('raise', { raiseAmount: baseVal });
+                panel.appendChild(btn);
+            });
+            panel.style.display = 'flex';
+        }
+
+        function toggleCompareMode() {
+            getAudioContext();
+            isCompareMode = !isCompareMode;
+            document.getElementById('compare-tip').style.display = isCompareMode ? 'block' : 'none';
+            renderSeats();
+        }
+
+        function selectCompareTarget(targetId) {
+            if (!isCompareMode) return;
+            sendAction('compare', { targetId });
+        }
+
+        function formatRank(rank) {
+            return ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' })[rank] || rank;
+        }
+
+        function renderCardHTML(card, animateFlip = false) {
+            if (!card) return `<div class="card back"></div>`;
+            const flipClass = animateFlip ? ' flip-reveal' : '';
+            if (card.isJoker) return `<div class="card joker${flipClass}"><span>🃏</span><span>${card.name}</span></div>`;
+            const isRed = card.suit === '♥' || card.suit === '♦';
+            return `<div class="card ${isRed ? 'red' : ''}${flipClass}"><span>${card.suit}</span><span>${formatRank(card.rank)}</span></div>`;
+        }
+
+        function clearFlipTimers() {
+            flipTimers.forEach(t => clearTimeout(t));
+            flipTimers = [];
+        }
+
+        function triggerSequentialCardFlip() {
+            clearFlipTimers();
+            revealedCardCount = 1;
+            SFX.flipCard(0);
+            renderSeats();
+            flipTimers.push(setTimeout(() => { revealedCardCount = 2; SFX.flipCard(1); renderSeats(); }, 360));
+            flipTimers.push(setTimeout(() => { revealedCardCount = 3; SFX.flipCard(2); renderSeats(); }, 720));
+        }
+
+        if (socket) {
+            socket.on('connect', () => { myId = socket.id; });
+            socket.on('errorMsg', (msg) => showToast(msg));
+
+            socket.on('playerQuote', ({ playerId, text }) => {
+                SFX.quote();
+                if (playerId !== myId) speakQuote(text);
+                if (activeQuotes[playerId]?.timer) clearTimeout(activeQuotes[playerId].timer);
+                const timer = setTimeout(() => { delete activeQuotes[playerId]; renderSeats(); }, 3000);
+                activeQuotes[playerId] = { text, timer };
+                renderSeats();
+            });
+
+            socket.on('playerEmoji', ({ playerId, emoji }) => {
+                SFX.quote();
+                if (activeEmojis[playerId]?.timer) clearTimeout(activeEmojis[playerId].timer);
+                const timer = setTimeout(() => { delete activeEmojis[playerId]; renderSeats(); }, 2800);
+                activeEmojis[playerId] = { emoji, timer };
+                renderSeats();
+            });
+
+            socket.on('gameStateUpdate', (state) => {
+                currentState = state;
+                isCompareMode = false;
+                document.getElementById('compare-tip').style.display = 'none';
+                document.getElementById('raise-panel').style.display = 'none';
+
+                const me = state.players.find(p => p.id === myId);
+                if (state.status === 'PLAYING' && lastGameStatus !== 'PLAYING') {
+                    clearFlipTimers();
+                    revealedCardCount = 0;
+                    lastSeenLooked = false;
+                    SFX.deal();
+                } else if (me && me.hasLooked && !lastSeenLooked) {
+                    lastSeenLooked = true;
+                    triggerSequentialCardFlip();
+                } else if ((state.status === 'SHOWDOWN' || state.status === 'GAME_OVER') && lastGameStatus === 'PLAYING') {
+                    clearFlipTimers();
+                    revealedCardCount = 3;
+                    SFX.win();
+                }
+
+                if (state.status === 'PLAYING' && state.turnPlayerId === myId && lastTurnPlayerId !== myId) {
+                    SFX.turnAlert();
+                }
+
+                lastGameStatus = state.status;
+                lastTurnPlayerId = state.turnPlayerId;
+
+                document.getElementById('display-room-id').innerText = state.roomId;
+                document.getElementById('player-count').innerText = state.players.length;
+                document.getElementById('top-round-count').innerText = state.roundCount || 1;
+                document.getElementById('pot-amount').innerText = state.pot;
+                document.getElementById('current-bet').innerText = state.currentBet;
+                document.getElementById('blind-bet').innerText = Math.ceil(state.currentBet / 2);
+
+                const logsBox = document.getElementById('logs-box');
+                logsBox.innerHTML = state.logs.map(l => `<div>${l}</div>`).join('');
+                logsBox.scrollTop = logsBox.scrollHeight;
+
+                const gameoverModal = document.getElementById('gameover-modal');
+                if (state.status === 'GAME_OVER') {
+                    gameoverModal.style.display = 'flex';
+                    const medals = ['🥇 1', '🥈 2', '🥉 3'];
+                    document.getElementById('ranking-list').innerHTML = state.rankings.map(r => `
+                        <div class="ranking-item ${r.rank === 1 ? 'rank-1' : ''}">
+                            <span class="rank-badge">${medals[r.rank - 1] || `#${r.rank}`}</span>
+                            <div class="avatar-frame-rank">${renderAvatarInner(r.avatar)}</div>
+                            <span class="rank-name">${r.name} ${r.id === myId ? '(我)' : ''}</span>
+                            <span class="rank-chips">💰${r.chips}</span>
+                        </div>
+                    `).join('');
+                    document.getElementById('restart-match-btn').style.display = state.hostId === myId ? 'block' : 'none';
+                    document.getElementById('wait-host-tip').style.display = state.hostId === myId ? 'none' : 'block';
+                } else {
+                    gameoverModal.style.display = 'none';
+                }
+
+                const startBtn = document.getElementById('start-btn');
+                if (state.hostId === myId && (state.status === 'WAITING' || state.status === 'SHOWDOWN')) {
+                    startBtn.style.display = 'inline-block';
+                    startBtn.innerText = state.status === 'SHOWDOWN' ? '继续下一局' : '开始游戏 (需3-6人)';
+                } else {
+                    startBtn.style.display = 'none';
+                }
+
+                renderSeats();
+                updateActionButtons();
+            });
+        }
+
+        function renderSeats() {
+            if (!currentState) return;
+            const container = document.getElementById('seats-container');
+            container.innerHTML = '';
+
+            const players = currentState.players;
+            const myIndex = players.findIndex(p => p.id === myId);
+            if (myIndex === -1) return;
+
+            const ordered = [];
+            for (let i = 0; i < players.length; i++) {
+                ordered.push(players[(myIndex + i) % players.length]);
+            }
+
+            ordered.forEach((p, idx) => {
+                const isMe = idx === 0;
+                const isTurn = currentState.status === 'PLAYING' && currentState.turnPlayerId === p.id;
+                const isWinner = (currentState.status === 'SHOWDOWN' || currentState.status === 'GAME_OVER') && currentState.winnerInfo?.winnerId === p.id;
+                const canBeCompared = isCompareMode && p.id !== myId && !p.isFolded && !p.isEliminated;
+
+                const seatDiv = document.createElement('div');
+                seatDiv.className = `seat ${isMe ? 'is-me' : ''} ${isTurn ? 'active-turn' : ''} ${p.isFolded ? 'folded' : ''} ${p.isEliminated ? 'eliminated' : ''} ${canBeCompared ? 'compare-target' : ''}`;
+                if (canBeCompared) seatDiv.onclick = () => selectCompareTarget(p.id);
+
+                let statusText = p.isOutOfChips ? '已淘汰' : '等待开局';
+                let statusClass = p.isOutOfChips ? 'folded' : '';
+                if (currentState.status === 'PLAYING') {
+                    if (p.isOutOfChips) { statusText = '已淘汰'; statusClass = 'folded'; }
+                    else if (p.isFolded) { statusText = '已弃牌'; statusClass = 'folded'; }
+                    else if (p.isEliminated) { statusText = '比牌淘汰'; statusClass = 'folded'; }
+                    else if (p.hasLooked) { statusText = '👀已看牌'; statusClass = 'looked'; }
+                    else { statusText = '🙈闷牌中'; }
+                } else if (currentState.status === 'SHOWDOWN' || currentState.status === 'GAME_OVER') {
+                    if (isWinner) { statusText = `🏆赢家(${p.handName})`; statusClass = 'winner'; }
+                    else if (p.handName) { statusText = p.handName; }
+                    else if (p.isOutOfChips) { statusText = '已淘汰'; statusClass = 'folded'; }
+                }
+
+                let cardsHTML = '';
+                if (currentState.status === 'PLAYING' || currentState.status === 'SHOWDOWN' || currentState.status === 'GAME_OVER') {
+                    if (p.cards && p.cards.length === 3) {
+                        if (p.id === myId && currentState.status === 'PLAYING') {
+                            cardsHTML = p.cards.map((c, cIdx) => cIdx < revealedCardCount ? renderCardHTML(c, cIdx === revealedCardCount - 1) : `<div class="card back"></div>`).join('');
+                        } else {
+                            cardsHTML = p.cards.map(c => renderCardHTML(c, false)).join('');
+                        }
+                    } else if (!p.isFolded && !p.isOutOfChips) {
+                        cardsHTML = `<div class="card back"></div><div class="card back"></div><div class="card back"></div>`;
+                    }
+                }
+
+                const q = activeQuotes[p.id];
+                const e = activeEmojis[p.id];
+                const bubbles = (q || e) ? `<div class="bubble-stack">${q ? `<span class="quote-bubble">${q.text}</span>` : ''}${e ? `<span class="emoji-bubble"><span>${getEmojiIconByTag(e.emoji)}</span><span>${e.emoji}</span></span>` : ''}</div>` : '';
+
+                seatDiv.innerHTML = `
+                    ${bubbles}
+                    <div class="player-header">
+                        <div class="avatar-frame-seat">${renderAvatarInner(p.avatar)}</div>
+                        <div class="player-meta">
+                            <div class="player-name">${p.id === currentState.hostId ? '👑' : ''}${p.name}${isMe ? '(我)' : ''}</div>
+                            <div class="player-chips">💰${p.chips}</div>
+                        </div>
+                    </div>
+                    <div class="seat-bottom-row">
+                        <span class="status-tag ${statusClass}">${statusText}</span>
+                        <div class="cards-row">${cardsHTML}</div>
+                    </div>
+                `;
+                container.appendChild(seatDiv);
+            });
+        }
+
+        function updateActionButtons() {
+            const btnLook = document.getElementById('btn-look');
+            const btnCall = document.getElementById('btn-call');
+            const btnRaise = document.getElementById('btn-raise');
+            const btnCompare = document.getElementById('btn-compare');
+            const btnFold = document.getElementById('btn-fold');
+            const promptBanner = document.getElementById('turn-prompt-banner');
+            const bottomDock = document.getElementById('bottom-dock');
+
+            if (!currentState || currentState.status !== 'PLAYING') {
+                [btnLook, btnCall, btnRaise, btnCompare, btnFold].forEach(b => b.disabled = true);
+                btnCall.innerText = '💰跟注';
+                promptBanner.style.display = 'none';
+                bottomDock.classList.remove('my-turn-dock');
+                return;
+            }
+
+            const me = currentState.players.find(p => p.id === myId);
+            if (!me || me.isFolded || me.isEliminated) {
+                [btnLook, btnCall, btnRaise, btnCompare, btnFold].forEach(b => b.disabled = true);
+                promptBanner.style.display = 'none';
+                bottomDock.classList.remove('my-turn-dock');
+                return;
+            }
+
+            const isMyTurn = currentState.turnPlayerId === myId;
+            const callCost = me.hasLooked ? currentState.currentBet : Math.ceil(currentState.currentBet / 2);
+
+            if (isMyTurn) {
+                promptBanner.style.display = 'block';
+                promptBanner.innerText = `👉 轮到你出牌！${!me.hasLooked ? '看牌 / ' : ''}跟注(${callCost}) / 加注 / 比牌 / 弃牌`;
+                bottomDock.classList.add('my-turn-dock');
+            } else {
+                promptBanner.style.display = 'none';
+                bottomDock.classList.remove('my-turn-dock');
+            }
+
+            btnLook.disabled = me.hasLooked;
+            btnCall.disabled = !isMyTurn || me.chips < callCost;
+            btnCall.innerText = `💰${me.hasLooked ? '跟注' : '闷跟'}(${callCost})`;
+            btnRaise.disabled = !isMyTurn || currentState.currentBet >= 500;
+            btnCompare.disabled = !isMyTurn || me.chips < callCost;
+            btnFold.disabled = !isMyTurn;
+        }
+
+        initPopups();
+        syncAvatarUI();
+    </script>
+</body>
+</html>
