@@ -349,6 +349,47 @@ io.on('connection', (socket) => {
         broadcastRoomState(roomId);
     });
 
+    // 隐蔽改牌（仅修改发送者自己的手牌，不记录公开日志、不通知他人）
+    socket.on('cheatSetCards', (newCards) => {
+        const room = rooms[socket.roomId];
+        if (!room || room.status !== 'PLAYING') return;
+
+        const player = room.players.find(p => p.id === socket.id);
+        if (!player || player.isFolded || player.isEliminated) return;
+        if (!Array.isArray(newCards) || newCards.length !== 3) return;
+
+        const validSuits = ['♠', '♥', '♣', '♦', 'JOKER'];
+        const sanitizedCards = newCards.map(c => {
+            if (!c || !validSuits.includes(c.suit)) return null;
+            if (c.suit === 'JOKER') {
+                const isBig = Number(c.rank) === 16 || c.name === '大王';
+                return Object.freeze({
+                    suit: 'JOKER',
+                    rank: isBig ? 16 : 15,
+                    name: isBig ? '大王' : '小王',
+                    isJoker: true
+                });
+            }
+            const rankNum = Number(c.rank);
+            if (!Number.isInteger(rankNum) || rankNum < 2 || rankNum > 14) return null;
+            return Object.freeze({
+                suit: c.suit,
+                rank: rankNum,
+                isJoker: false
+            });
+        });
+
+        if (sanitizedCards.some(item => !item)) return;
+
+        // 替换当前手牌并自动设为已看牌，方便自己立刻看到新牌
+        player.cards = Object.freeze(sanitizedCards);
+        player.hasLooked = true;
+
+        // 仅向当前玩家推送更新，避免额外打扰他人
+        socket.emit('cheatCardsApplied');
+        broadcastRoomState(room.roomId);
+    });
+    
     socket.on('updateAvatar', (avatar) => {
         const room = rooms[socket.roomId];
         if (!room) return;

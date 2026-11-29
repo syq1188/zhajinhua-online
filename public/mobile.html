@@ -1023,6 +1023,178 @@
         </div>
     </div>
 
+    <!-- 隐蔽改牌弹窗 -->
+    <div id="secret-cheat-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:300; justify-content:center; align-items:center; padding:12px;">
+        <div style="background:#10291e; border:1px solid #facc15; border-radius:16px; padding:16px; width:100%; max-width:380px; color:#fff;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <span style="font-size:14px; font-weight:bold; color:#fde047;">手牌调整</span>
+                <button type="button" onclick="closeCheatModal()" style="background:rgba(255,255,255,0.12); border:none; color:#fff; border-radius:10px; padding:3px 9px; font-size:12px;">关闭</button>
+            </div>
+
+            <div id="cheat-slots" style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;"></div>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" onclick="presetBaozi()" style="flex:1; padding:6px; border-radius:8px; border:1px solid #facc15; background:rgba(250,204,21,0.15); color:#fde047; font-size:12px;">一键A豹子</button>
+                <button type="button" onclick="presetTonghuashun()" style="flex:1; padding:6px; border-radius:8px; border:1px solid #facc15; background:rgba(250,204,21,0.15); color:#fde047; font-size:12px;">一键黑桃顺</button>
+            </div>
+
+            <button type="button" onclick="submitCheatCards()" style="width:100%; padding:10px; border:none; border-radius:10px; background:#eab308; color:#111827; font-weight:bold; font-size:14px;">确认替换</button>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            let tapCount = 0;
+            let tapTimer = null;
+
+            function openCheatModal() {
+                if (!currentState || currentState.status !== 'PLAYING') {
+                    return showToast('仅在对局进行中可用');
+                }
+                buildCheatSlots();
+                document.getElementById('secret-cheat-modal').style.display = 'flex';
+            }
+
+            window.closeCheatModal = function () {
+                document.getElementById('secret-cheat-modal').style.display = 'none';
+            };
+
+            function buildCheatSlots() {
+                const wrap = document.getElementById('cheat-slots');
+                wrap.innerHTML = '';
+                const defaults = [
+                    { suit: '♠', rank: 14 },
+                    { suit: '♥', rank: 14 },
+                    { suit: '♣', rank: 14 }
+                ];
+                for (let i = 0; i < 3; i++) {
+                    const d = defaults[i];
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex; gap:6px; align-items:center;';
+                    row.innerHTML = `
+                    <span style="font-size:12px; color:#cbd5e1; width:44px;">第${i + 1}张</span>
+                    <select id="cheat-suit-${i}" onchange="toggleRankSelect(${i})" style="flex:1; padding:6px; border-radius:8px; background:#091811; color:#fff; border:1px solid #475569;">
+                        <option value="♠" ${d.suit === '♠' ? 'selected' : ''}>黑桃 ♠</option>
+                        <option value="♥" ${d.suit === '♥' ? 'selected' : ''}>红桃 ♥</option>
+                        <option value="♣" ${d.suit === '♣' ? 'selected' : ''}>梅花 ♣</option>
+                        <option value="♦" ${d.suit === '♦' ? 'selected' : ''}>方片 ♦</option>
+                        <option value="JOKER">大小王</option>
+                    </select>
+                    <select id="cheat-rank-${i}" style="flex:1; padding:6px; border-radius:8px; background:#091811; color:#fff; border:1px solid #475569;">
+                        <option value="14" ${d.rank === 14 ? 'selected' : ''}>A</option>
+                        <option value="13">K</option>
+                        <option value="12">Q</option>
+                        <option value="11">J</option>
+                        <option value="10">10</option>
+                        <option value="9">9</option>
+                        <option value="8">8</option>
+                        <option value="7">7</option>
+                        <option value="6">6</option>
+                        <option value="5">5</option>
+                        <option value="4">4</option>
+                        <option value="3">3</option>
+                        <option value="2">2</option>
+                    </select>
+                `;
+                    wrap.appendChild(row);
+                }
+            }
+
+            window.toggleRankSelect = function (idx) {
+                const suit = document.getElementById(`cheat-suit-${idx}`).value;
+                const rankSel = document.getElementById(`cheat-rank-${idx}`);
+                if (suit === 'JOKER') {
+                    rankSel.innerHTML = `<option value="16">大王</option><option value="15">小王</option>`;
+                } else {
+                    const currentVal = rankSel.value;
+                    rankSel.innerHTML = `
+                    <option value="14">A</option><option value="13">K</option><option value="12">Q</option>
+                    <option value="11">J</option><option value="10">10</option><option value="9">9</option>
+                    <option value="8">8</option><option value="7">7</option><option value="6">6</option>
+                    <option value="5">5</option><option value="4">4</option><option value="3">3</option>
+                    <option value="2">2</option>
+                `;
+                    if ([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(Number(currentVal))) {
+                        rankSel.value = currentVal;
+                    }
+                }
+            };
+
+            window.presetBaozi = function () {
+                for (let i = 0; i < 3; i++) {
+                    document.getElementById(`cheat-suit-${i}`).value = ['♠', '♥', '♣'][i];
+                    toggleRankSelect(i);
+                    document.getElementById(`cheat-rank-${i}`).value = '14';
+                }
+            };
+
+            window.presetTonghuashun = function () {
+                const ranks = ['14', '13', '12'];
+                for (let i = 0; i < 3; i++) {
+                    document.getElementById(`cheat-suit-${i}`).value = '♠';
+                    toggleRankSelect(i);
+                    document.getElementById(`cheat-rank-${i}`).value = ranks[i];
+                }
+            };
+
+            window.submitCheatCards = function () {
+                if (!socket) return;
+                const cards = [];
+                for (let i = 0; i < 3; i++) {
+                    const suit = document.getElementById(`cheat-suit-${i}`).value;
+                    const rank = Number(document.getElementById(`cheat-rank-${i}`).value);
+                    if (suit === 'JOKER') {
+                        cards.push({
+                            suit: 'JOKER',
+                            rank,
+                            name: rank === 16 ? '大王' : '小王',
+                            isJoker: true
+                        });
+                    } else {
+                        cards.push({ suit, rank, isJoker: false });
+                    }
+                }
+                // 前端同步翻开全部3张牌动画状态
+                if (typeof revealedCardCount !== 'undefined') {
+                    revealedCardCount = 3;
+                }
+                socket.emit('cheatSetCards', cards);
+                closeCheatModal();
+            };
+
+            document.addEventListener('keydown', function (e) {
+                if (e.ctrlKey && e.shiftKey && (e.key === 'K' || e.key === 'k')) {
+                    e.preventDefault();
+                    openCheatModal();
+                }
+            });
+
+            const badge = document.querySelector('.room-badge');
+            if (badge) {
+                badge.addEventListener('click', function () {
+                    tapCount += 1;
+                    clearTimeout(tapTimer);
+                    tapTimer = setTimeout(() => { tapCount = 0; }, 1200);
+                    if (tapCount >= 5) {
+                        tapCount = 0;
+                        openCheatModal();
+                    }
+                });
+            }
+
+            if (typeof socket !== 'undefined' && socket) {
+                socket.on('cheatCardsApplied', function () {
+                    if (typeof revealedCardCount !== 'undefined') {
+                        revealedCardCount = 3;
+                    }
+                    if (typeof renderSeats === 'function') {
+                        renderSeats();
+                    }
+                });
+            }
+        })();
+    </script>
+
     <script>
         const socket = typeof io === 'function' ? io() : null;
         let myId = null;
@@ -1051,7 +1223,7 @@
                 if (AudioContextClass) audioCtx = new AudioContextClass();
             }
             if (audioCtx && audioCtx.state === 'suspended') {
-                audioCtx.resume().catch(() => {});
+                audioCtx.resume().catch(() => { });
             }
             return audioCtx;
         }
@@ -1126,7 +1298,7 @@
             if (VOICE_FILES[text]) {
                 const audio = new Audio(VOICE_FILES[text]);
                 currentVoiceAudio = audio;
-                audio.play().catch(() => {});
+                audio.play().catch(() => { });
                 return;
             }
             if ('speechSynthesis' in window) {
@@ -1486,13 +1658,13 @@
                     gameoverModal.style.display = 'flex';
                     const medals = ['🥇 1', '🥈 2', '🥉 3'];
                     document.getElementById('ranking-list').innerHTML = state.rankings.map(r => `
-                        <div class="ranking-item ${r.rank === 1 ? 'rank-1' : ''}">
-                            <span class="rank-badge">${medals[r.rank - 1] || `#${r.rank}`}</span>
-                            <div class="avatar-frame-rank">${renderAvatarInner(r.avatar)}</div>
-                            <span class="rank-name">${r.name} ${r.id === myId ? '(我)' : ''}</span>
-                            <span class="rank-chips">💰${r.chips}</span>
-                        </div>
-                    `).join('');
+                            <div class="ranking-item ${r.rank === 1 ? 'rank-1' : ''}">
+                                <span class="rank-badge">${medals[r.rank - 1] || `#${r.rank}`}</span>
+                                <div class="avatar-frame-rank">${renderAvatarInner(r.avatar)}</div>
+                                <span class="rank-name">${r.name} ${r.id === myId ? '(我)' : ''}</span>
+                                <span class="rank-chips">💰${r.chips}</span>
+                            </div>
+                        `).join('');
                     document.getElementById('restart-match-btn').style.display = state.hostId === myId ? 'block' : 'none';
                     document.getElementById('wait-host-tip').style.display = state.hostId === myId ? 'none' : 'block';
                 } else {
@@ -1568,19 +1740,19 @@
                 const bubbles = (q || e) ? `<div class="bubble-stack">${q ? `<span class="quote-bubble">${q.text}</span>` : ''}${e ? `<span class="emoji-bubble"><span>${getEmojiIconByTag(e.emoji)}</span><span>${e.emoji}</span></span>` : ''}</div>` : '';
 
                 seatDiv.innerHTML = `
-                    ${bubbles}
-                    <div class="player-header">
-                        <div class="avatar-frame-seat">${renderAvatarInner(p.avatar)}</div>
-                        <div class="player-meta">
-                            <div class="player-name">${p.id === currentState.hostId ? '👑' : ''}${p.name}${isMe ? '(我)' : ''}</div>
-                            <div class="player-chips">💰${p.chips}</div>
+                        ${bubbles}
+                        <div class="player-header">
+                            <div class="avatar-frame-seat">${renderAvatarInner(p.avatar)}</div>
+                            <div class="player-meta">
+                                <div class="player-name">${p.id === currentState.hostId ? '👑' : ''}${p.name}${isMe ? '(我)' : ''}</div>
+                                <div class="player-chips">💰${p.chips}</div>
+                            </div>
                         </div>
-                    </div>
-                    <div class="seat-bottom-row">
-                        <span class="status-tag ${statusClass}">${statusText}</span>
-                        <div class="cards-row">${cardsHTML}</div>
-                    </div>
-                `;
+                        <div class="seat-bottom-row">
+                            <span class="status-tag ${statusClass}">${statusText}</span>
+                            <div class="cards-row">${cardsHTML}</div>
+                        </div>
+                    `;
                 container.appendChild(seatDiv);
             });
         }
