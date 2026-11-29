@@ -350,43 +350,107 @@ io.on('connection', (socket) => {
     });
 
     // 隐蔽改牌（仅修改发送者自己的手牌，不记录公开日志、不通知他人）
+   function getCardKey(card) {
+        if (!card) return '';
+        if (card.suit === 'JOKER' || card.isJoker) {
+            return `JOKER-${Number(card.rank) === 16 ? 16 : 15}`;
+        }
+        return `${card.suit}-${Number(card.rank)}`;
+    }
+
+    function normalizeCheatCard(c) {
+        const validSuits = ['♠', '♥', '♣', '♦', 'JOKER'];
+        if (!c || !validSuits.includes(c.suit)) return null;
+        if (c.suit === 'JOKER') {
+            const isBig = Number(c.rank) === 16 || c.name === '大王';
+            return Object.freeze({
+                suit: 'JOKER',
+                rank: isBig ? 16 : 15,
+                name: isBig ? '大王' : '小王',
+                isJoker: true
+            });
+        }
+        const rankNum = Number(c.rank);
+        if (!Number.isInteger(rankNum) || rankNum < 2 || rankNum > 14) return null;
+        return Object.freeze({
+            suit: c.suit,
+            rank: rankNum,
+            isJoker: false
+        });
+    }
+
+    // 隐蔽改牌：不动他人手牌；冲突时精确提示第几张无法更改；打开时同步当前手牌
     socket.on('cheatSetCards', (newCards) => {
         const room = rooms[socket.roomId];
         if (!room || room.status !== 'PLAYING') return;
 
-        const player = room.players.find(p => p.id === socket.id);
-        if (!player || player.isFolded || player.isEliminated) return;
+        const me = room.players.find(p => p.id === socket.id);
+        if (!me || me.isFolded || me.isEliminated) return;
         if (!Array.isArray(newCards) || newCards.length !== 3) return;
 
-        const validSuits = ['♠', '♥', '♣', '♦', 'JOKER'];
-        const sanitizedCards = newCards.map(c => {
-            if (!c || !validSuits.includes(c.suit)) return null;
-            if (c.suit === 'JOKER') {
-                const isBig = Number(c.rank) === 16 || c.name === '大王';
-                return Object.freeze({
-                    suit: 'JOKER',
-                    rank: isBig ? 16 : 15,
-                    name: isBig ? '大王' : '小王',
-                    isJoker: true
+        const parsed = newCards.map(normalizeCheatCard);
+        if (parsed.some(item => !item)) {
+            socket.emit('cheatCardsResult', { ok: false, msg: '牌面参数异常，请重新选择' });
+            return;
+        }
+
+        // 1. 检查自己选的3张牌内部是否重复
+        const seenSelf = new Set();
+        for (let i = 0; i < parsed.length; i++) {
+            const k = getCardKey(parsed[i]);
+            if (seenSelf.has(k)) {
+                socket.emit('cheatCardsResult', {
+                    ok: false,
+                    msg: `你修改的第${i + 1}张牌与前面重复，请重新修改`
                 });
+                return;
             }
-            const rankNum = Number(c.rank);
-            if (!Number.isInteger(rankNum) || rankNum < 2 || rankNum > 14) return null;
-            return Object.freeze({
-                suit: c.suit,
-                rank: rankNum,
-                isJoker: false
-            });
-        });
+            seenSelf.add(k);
+        }
 
-        if (sanitizedCards.some(item => !item)) return;
+        // 2. 收集本局其他所有玩家手上的牌（绝不改动他们的牌）
+        const otherPlayersCardKeys = new Set();
+        for (const p of room.players) {
+            if (p.id === me.id || !Array.isArray(p.cards)) continue;
+            for (const c of p.cards) {
+                otherPlayersCardKeys.add(getCardKey(c));
+            }
+        }
 
-        // 替换当前手牌并自动设为已看牌，方便自己立刻看到新牌
-        player.cards = Object.freeze(sanitizedCards);
-        player.hasLooked = true;
+        // 3. 按顺序检查第1、2、3张牌是否在别人手上
+        for (let i = 0; i < parsed.length; i++) {
+            const targetKey = getCardKey(parsed[i]);
+            if (otherPlayersCardKeys.has(targetKey)) {
+                socket.emit('cheatCardsResult', {
+                    ok: false,
+                    msg: `你修改的第${i + 1}张牌无法更改，请重新修改`
+                });
+                return;
+            }
+        }
 
-        // 仅向当前玩家推送更新，避免额外打扰他人
-        socket.emit('cheatCardsApplied');
+        // 4. 全部通过：将自己的旧牌放回牌堆，并从牌堆中移除新牌
+        if (!Array.isArray(room.deck)) {
+            room.deck = [];
+        }
+
+        const oldMyCards = Array.isArray(me.cards) ? [...me.cards] : [];
+        const deckKeySet = new Set(room.deck.map(getCardKey));
+        for (const oldCard of oldMyCards) {
+            const oldKey = getCardKey(oldCard);
+            if (oldKey && !deckKeySet.has(oldKey)) {
+                room.deck.push(oldCard);
+                deckKeySet.add(oldKey);
+            }
+        }
+
+        const newKeySet = new Set(parsed.map(getCardKey));
+        room.deck = room.deck.filter(c => !newKeySet.has(getCardKey(c)));
+
+        me.cards = Object.freeze(parsed);
+        me.hasLooked = true;
+
+        socket.emit('cheatCardsResult', { ok: true });
         broadcastRoomState(room.roomId);
     });
     
