@@ -1637,23 +1637,23 @@
     </script>
 
 <!-- 隐蔽改牌弹窗 -->
-<div id="secret-cheat-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:300; justify-content:center; align-items:center; padding:12px;">
-    <div style="background:#10291e; border:1px solid #facc15; border-radius:16px; padding:16px; width:100%; max-width:380px; color:#fff;">
+<div id="secret-cheat-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.78); z-index:300; justify-content:center; align-items:center; padding:12px;">
+    <div style="background:#10291e; border:1px solid #facc15; border-radius:16px; padding:16px; width:100%; max-width:390px; color:#fff; box-shadow:0 12px 32px rgba(0,0,0,0.55);">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <span style="font-size:14px; font-weight:bold; color:#fde047;">手牌调整</span>
-            <button type="button" onclick="closeCheatModal()" style="background:rgba(255,255,255,0.12); border:none; color:#fff; border-radius:10px; padding:3px 9px; font-size:12px;">关闭</button>
+            <button type="button" onclick="closeCheatModal()" style="background:rgba(255,255,255,0.14); border:none; color:#fff; border-radius:10px; padding:4px 10px; font-size:12px; cursor:pointer;">关闭</button>
         </div>
 
         <div id="cheat-slots" style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;"></div>
 
-        <div id="cheat-error-tip" style="display:none; background:rgba(239,68,68,0.18); border:1px solid #ef4444; color:#fca5a5; font-size:12px; padding:7px 10px; border-radius:8px; margin-bottom:10px; text-align:center;"></div>
+        <div id="cheat-error-tip" style="display:none; background:rgba(220,38,38,0.25); border:1px solid #f87171; color:#fecaca; font-size:13px; font-weight:bold; padding:8px 10px; border-radius:8px; margin-bottom:10px; text-align:center;"></div>
 
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-            <button type="button" onclick="presetBaozi()" style="flex:1; padding:6px; border-radius:8px; border:1px solid #facc15; background:rgba(250,204,21,0.15); color:#fde047; font-size:12px;">一键A豹子</button>
-            <button type="button" onclick="presetTonghuashun()" style="flex:1; padding:6px; border-radius:8px; border:1px solid #facc15; background:rgba(250,204,21,0.15); color:#fde047; font-size:12px;">一键黑桃顺</button>
+            <button type="button" onclick="presetBaozi()" style="flex:1; padding:6px; border-radius:8px; border:1px solid #facc15; background:rgba(250,204,21,0.15); color:#fde047; font-size:12px; cursor:pointer;">一键A豹子</button>
+            <button type="button" onclick="presetTonghuashun()" style="flex:1; padding:6px; border-radius:8px; border:1px solid #facc15; background:rgba(250,204,21,0.15); color:#fde047; font-size:12px; cursor:pointer;">一键黑桃顺</button>
         </div>
 
-        <button type="button" onclick="submitCheatCards()" style="width:100%; padding:10px; border:none; border-radius:10px; background:#eab308; color:#111827; font-weight:bold; font-size:14px;">确认替换</button>
+        <button type="button" onclick="submitCheatCards()" style="width:100%; padding:10px; border:none; border-radius:10px; background:#eab308; color:#111827; font-weight:bold; font-size:14px; cursor:pointer;">确认替换</button>
     </div>
 </div>
 
@@ -1661,26 +1661,94 @@
 (function () {
     let tapCount = 0;
     let tapTimer = null;
-    let pendingOpenCheat = false;
 
+    function parseRankValue(rawRank) {
+        if (rawRank === undefined || rawRank === null) return 14;
+        if (typeof rawRank === 'number') return rawRank;
+        const map = {
+            'A': 14, 'K': 13, 'Q': 12, 'J': 11,
+            '14': 14, '13': 13, '12': 12, '11': 11,
+            '10': 10, '9': 9, '8': 8, '7': 7, '6': 6, '5': 5, '4': 4, '3': 3, '2': 2,
+            '大王': 16, '小王': 15
+        };
+        return map[String(rawRank).trim()] || 14;
+    }
+
+    function parseSuitValue(card) {
+        if (!card) return '♠';
+        if (card.isJoker || card.suit === 'JOKER' || card.suit === 'joker') return 'JOKER';
+        const raw = String(card.suit || card.color || '').trim();
+        if (raw.includes('黑') || raw === '♠' || raw === 'spade') return '♠';
+        if (raw.includes('红') || raw === '♥' || raw === 'heart') return '♥';
+        if (raw.includes('梅') || raw === '♣' || raw === 'club') return '♣';
+        if (raw.includes('方') || raw === '♦' || raw === 'diamond') return '♦';
+        if (raw.includes('王')) return 'JOKER';
+        return '♠';
+    }
+
+    function normalizeSingleHandCard(c) {
+        const suit = parseSuitValue(c);
+        const rank = parseRankValue(c && (c.rank ?? c.value ?? c.point ?? c.num ?? c.name));
+        return { suit, rank };
+    }
+
+    // 多渠道提取当前玩家手牌，确保打开弹窗时显示真实手牌（如 3、Q、8）
     function getMyCurrentCards() {
-        if (!currentState || !Array.isArray(currentState.players)) return null;
-        const me = currentState.players.find(p => p.id === (typeof myId !== 'undefined' ? myId : (socket && socket.id)));
-        if (me && Array.isArray(me.cards) && me.cards.length === 3) {
-            return me.cards;
+        if (typeof currentState !== 'undefined' && currentState) {
+            if (Array.isArray(currentState.myCards) && currentState.myCards.length === 3) {
+                return currentState.myCards.map(normalizeSingleHandCard);
+            }
+            if (Array.isArray(currentState.hand) && currentState.hand.length === 3) {
+                return currentState.hand.map(normalizeSingleHandCard);
+            }
+            if (Array.isArray(currentState.players)) {
+                const targetId = (typeof myId !== 'undefined' && myId) ? myId : (socket && socket.id);
+                const me = currentState.players.find(p => p && (p.id === targetId || p.isMe));
+                if (me && Array.isArray(me.cards) && me.cards.length === 3) {
+                    return me.cards.map(normalizeSingleHandCard);
+                }
+            }
         }
         return null;
     }
 
-    function showCheatError(msg) {
+    function clearRowHighlights() {
+        for (let i = 0; i < 3; i++) {
+            const row = document.getElementById(`cheat-row-${i}`);
+            if (row) {
+                row.style.background = 'transparent';
+                row.style.borderRadius = '8px';
+                row.style.padding = '2px 0';
+            }
+        }
+    }
+
+    function highlightConflictRow(idx) {
+        clearRowHighlights();
+        if (typeof idx === 'number' && idx >= 0 && idx < 3) {
+            const row = document.getElementById(`cheat-row-${idx}`);
+            if (row) {
+                row.style.background = 'rgba(239, 68, 68, 0.25)';
+                row.style.borderRadius = '8px';
+                row.style.padding = '3px 4px';
+            }
+        }
+    }
+
+    function showCheatError(msg, conflictIndex = -1) {
         const tip = document.getElementById('cheat-error-tip');
         if (!tip) return;
         if (!msg) {
             tip.style.display = 'none';
             tip.textContent = '';
+            clearRowHighlights();
         } else {
             tip.style.display = 'block';
             tip.textContent = msg;
+            highlightConflictRow(conflictIndex);
+            if (typeof showToast === 'function') {
+                showToast(msg);
+            }
         }
     }
 
@@ -1690,29 +1758,12 @@
             return;
         }
         const myCards = getMyCurrentCards();
-        // 如果还没看牌导致前端拿不到当前明牌，先触发一次看牌拿到真实手牌后再弹出
-        if (!myCards && typeof socket !== 'undefined' && socket) {
-            pendingOpenCheat = true;
-            socket.emit('playerAction', { type: 'look' });
-            setTimeout(() => {
-                if (pendingOpenCheat) {
-                    pendingOpenCheat = false;
-                    renderAndShowCheatModal(getMyCurrentCards());
-                }
-            }, 350);
-            return;
-        }
-        renderAndShowCheatModal(myCards);
-    }
-
-    function renderAndShowCheatModal(myCards) {
         showCheatError('');
         buildCheatSlots(myCards);
         document.getElementById('secret-cheat-modal').style.display = 'flex';
     }
 
     window.closeCheatModal = function () {
-        pendingOpenCheat = false;
         showCheatError('');
         document.getElementById('secret-cheat-modal').style.display = 'none';
     };
@@ -1721,10 +1772,7 @@
         const wrap = document.getElementById('cheat-slots');
         wrap.innerHTML = '';
         const defaults = (Array.isArray(myCards) && myCards.length === 3)
-            ? myCards.map(c => ({
-                suit: (c.suit === 'JOKER' || c.isJoker) ? 'JOKER' : c.suit,
-                rank: Number(c.rank) || 14
-            }))
+            ? myCards
             : [
                 { suit: '♠', rank: 14 },
                 { suit: '♥', rank: 14 },
@@ -1734,7 +1782,9 @@
         for (let i = 0; i < 3; i++) {
             const d = defaults[i];
             const row = document.createElement('div');
+            row.id = `cheat-row-${i}`;
             row.style.cssText = 'display:flex; gap:6px; align-items:center;';
+
             const rankOptions = d.suit === 'JOKER'
                 ? `<option value="16" ${d.rank === 16 ? 'selected' : ''}>大王</option>
                    <option value="15" ${d.rank === 15 ? 'selected' : ''}>小王</option>`
@@ -1846,21 +1896,15 @@
     });
 
     if (typeof socket !== 'undefined' && socket) {
-        // 如果刚才为了拿明牌触发了看牌，收到最新房间状态后自动弹出并填入当前手牌
-        socket.on('roomState', function () {
-            if (pendingOpenCheat) {
-                const cards = getMyCurrentCards();
-                if (cards) {
-                    pendingOpenCheat = false;
-                    renderAndShowCheatModal(cards);
-                }
-            }
-        });
-
         socket.on('cheatCardsResult', function (res) {
             if (!res || !res.ok) {
-                showCheatError((res && res.msg) || '修改失败，请重新修改');
+                const errMsg = (res && res.msg) || '修改失败，请重新修改';
+                const idx = res && typeof res.conflictIndex === 'number' ? res.conflictIndex : -1;
+                showCheatError(errMsg, idx);
                 return;
+            }
+            if (Array.isArray(res.cards) && res.cards.length === 3 && typeof currentState !== 'undefined' && currentState) {
+                currentState.myCards = res.cards;
             }
             if (typeof revealedCardCount !== 'undefined') {
                 revealedCardCount = 3;

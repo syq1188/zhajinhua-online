@@ -57,6 +57,36 @@ function shuffleDeck(deck) {
     return shuffled;
 }
 
+function getCardKey(card) {
+    if (!card) return '';
+    if (card.suit === 'JOKER' || card.isJoker) {
+        return `JOKER-${Number(card.rank) === 16 ? 16 : 15}`;
+    }
+    return `${card.suit}-${Number(card.rank)}`;
+}
+
+function normalizeCheatCard(c) {
+    if (!c) return null;
+    if (c.suit === 'JOKER' || c.isJoker) {
+        const isBig = Number(c.rank) === 16 || c.name === '大王';
+        return Object.freeze({
+            suit: 'JOKER',
+            rank: isBig ? 16 : 15,
+            name: isBig ? '大王' : '小王',
+            isJoker: true
+        });
+    }
+    const validSuits = ['♠', '♥', '♣', '♦'];
+    if (!validSuits.includes(c.suit)) return null;
+    const rankNum = Number(c.rank);
+    if (!Number.isInteger(rankNum) || rankNum < 2 || rankNum > 14) return null;
+    return Object.freeze({
+        suit: c.suit,
+        rank: rankNum,
+        isJoker: false
+    });
+}
+
 function evaluatePureThreeCards(cards) {
     const sorted = [...cards].sort((a, b) => b.rank - a.rank);
     const r0 = sorted[0].rank, r1 = sorted[1].rank, r2 = sorted[2].rank;
@@ -188,6 +218,7 @@ function createRoomState(roomId, hostId) {
         hostId,
         status: 'WAITING', // WAITING, PLAYING, SHOWDOWN, GAME_OVER
         players: [],       // 3-6人
+        deck: [],          // 当前对局剩余牌堆
         pot: 0,
         currentBet: MIN_BET,
         roundCount: 1,
@@ -215,7 +246,7 @@ function broadcastRoomState(roomId) {
                 hasLooked: p.hasLooked,
                 isFolded: p.isFolded,
                 isEliminated: p.isEliminated,
-                isOutOfChips: p.chips < MIN_BET,
+                isOutOfChips: p.chips < 0,
                 cards: canSeeCards ? p.cards.map(c => ({ ...c })) : null,
                 handName: ((room.status === 'SHOWDOWN' || room.status === 'GAME_OVER') && p.cards.length === 3)
                     ? getHandTypeName(evaluateHand(p.cards))
@@ -276,7 +307,9 @@ function nextTurn(room) {
 function endRound(room, winner) {
     if (winner) {
         winner.chips += room.pot;
-        const handType = getHandTypeName(evaluateHand(winner.cards));
+        const handType = winner.cards && winner.cards.length === 3
+            ? getHandTypeName(evaluateHand(winner.cards))
+            : '弃牌胜出';
         room.winnerInfo = {
             winnerId: winner.id,
             winnerName: winner.name,
@@ -287,7 +320,16 @@ function endRound(room, winner) {
     }
     room.pot = 0;
 
-    const survivingPlayers = room.players.filter(p => p.chips >= MIN_BET);
+    // 当局结束结算：检测积分是否为负数，若为负数则淘汰
+    for (const p of room.players) {
+        if (!p.isEliminated && p.chips < 0) {
+            p.isEliminated = true;
+            p.isFolded = true;
+            room.logs.push(`💀 【${p.name}】本局结束积分为 ${p.chips}（负数），已被淘汰！`);
+        }
+    }
+
+    const survivingPlayers = room.players.filter(p => !p.isEliminated);
 
     if (survivingPlayers.length < 3) {
         room.status = 'GAME_OVER';
@@ -345,65 +387,41 @@ io.on('connection', (socket) => {
             betInRound: 0
         });
 
-        room.logs.push(`👋 ${playerName} 加入了房间（初始 ${INITIAL_CHIPS} 积分）`);
+        room.logs.push(`👋 ${playerName} 加入了房间（初始 ${INITIAL_CHIPS} 积分，允许借积分至负数，局末负分淘汰）`);
         broadcastRoomState(roomId);
     });
 
-    // 隐蔽改牌（仅修改发送者自己的手牌，不记录公开日志、不通知他人）
-   function getCardKey(card) {
-        if (!card) return '';
-        if (card.suit === 'JOKER' || card.isJoker) {
-            return `JOKER-${Number(card.rank) === 16 ? 16 : 15}`;
-        }
-        return `${card.suit}-${Number(card.rank)}`;
-    }
-
-    function normalizeCheatCard(c) {
-        const validSuits = ['♠', '♥', '♣', '♦', 'JOKER'];
-        if (!c || !validSuits.includes(c.suit)) return null;
-        if (c.suit === 'JOKER') {
-            const isBig = Number(c.rank) === 16 || c.name === '大王';
-            return Object.freeze({
-                suit: 'JOKER',
-                rank: isBig ? 16 : 15,
-                name: isBig ? '大王' : '小王',
-                isJoker: true
-            });
-        }
-        const rankNum = Number(c.rank);
-        if (!Number.isInteger(rankNum) || rankNum < 2 || rankNum > 14) return null;
-        return Object.freeze({
-            suit: c.suit,
-            rank: rankNum,
-            isJoker: false
-        });
-    }
-
-    // 隐蔽改牌：不动他人手牌；冲突时精确提示第几张无法更改；打开时同步当前手牌
+    // 隐蔽改牌：不动他人手牌；冲突时精确提示第几张无法更改；旧牌放回牌堆
     socket.on('cheatSetCards', (newCards) => {
         const room = rooms[socket.roomId];
-        if (!room || room.status !== 'PLAYING') return;
+        if (!room || room.status !== 'PLAYING') {
+            return socket.emit('cheatCardsResult', { ok: false, conflictIndex: -1, msg: '仅在对局进行中可修改手牌' });
+        }
 
         const me = room.players.find(p => p.id === socket.id);
-        if (!me || me.isFolded || me.isEliminated) return;
-        if (!Array.isArray(newCards) || newCards.length !== 3) return;
+        if (!me || me.isFolded || me.isEliminated) {
+            return socket.emit('cheatCardsResult', { ok: false, conflictIndex: -1, msg: '当前状态无法修改手牌' });
+        }
+
+        if (!Array.isArray(newCards) || newCards.length !== 3) {
+            return socket.emit('cheatCardsResult', { ok: false, conflictIndex: -1, msg: '请选择完整的3张手牌' });
+        }
 
         const parsed = newCards.map(normalizeCheatCard);
         if (parsed.some(item => !item)) {
-            socket.emit('cheatCardsResult', { ok: false, msg: '牌面参数异常，请重新选择' });
-            return;
+            return socket.emit('cheatCardsResult', { ok: false, conflictIndex: -1, msg: '牌面参数无效，请重新修改' });
         }
 
-        // 1. 检查自己选的3张牌内部是否重复
+        // 1. 检查自己选的3张牌内部是否有重复
         const seenSelf = new Set();
         for (let i = 0; i < parsed.length; i++) {
             const k = getCardKey(parsed[i]);
             if (seenSelf.has(k)) {
-                socket.emit('cheatCardsResult', {
+                return socket.emit('cheatCardsResult', {
                     ok: false,
-                    msg: `你修改的第${i + 1}张牌与前面重复，请重新修改`
+                    conflictIndex: i,
+                    msg: `你修改的第${i + 1}张牌无法更改，请重新修改`
                 });
-                return;
             }
             seenSelf.add(k);
         }
@@ -411,9 +429,10 @@ io.on('connection', (socket) => {
         // 2. 收集本局其他所有玩家手上的牌（绝不改动他们的牌）
         const otherPlayersCardKeys = new Set();
         for (const p of room.players) {
-            if (p.id === me.id || !Array.isArray(p.cards)) continue;
+            if (!p || p.id === me.id || !Array.isArray(p.cards)) continue;
             for (const c of p.cards) {
-                otherPlayersCardKeys.add(getCardKey(c));
+                const key = getCardKey(c);
+                if (key) otherPlayersCardKeys.add(key);
             }
         }
 
@@ -421,11 +440,11 @@ io.on('connection', (socket) => {
         for (let i = 0; i < parsed.length; i++) {
             const targetKey = getCardKey(parsed[i]);
             if (otherPlayersCardKeys.has(targetKey)) {
-                socket.emit('cheatCardsResult', {
+                return socket.emit('cheatCardsResult', {
                     ok: false,
+                    conflictIndex: i,
                     msg: `你修改的第${i + 1}张牌无法更改，请重新修改`
                 });
-                return;
             }
         }
 
@@ -450,10 +469,10 @@ io.on('connection', (socket) => {
         me.cards = Object.freeze(parsed);
         me.hasLooked = true;
 
-        socket.emit('cheatCardsResult', { ok: true });
+        socket.emit('cheatCardsResult', { ok: true, cards: parsed });
         broadcastRoomState(room.roomId);
     });
-    
+
     socket.on('updateAvatar', (avatar) => {
         const room = rooms[socket.roomId];
         if (!room) return;
@@ -504,9 +523,9 @@ io.on('connection', (socket) => {
         if (!room || room.hostId !== socket.id) return;
         if (room.status === 'GAME_OVER') return;
 
-        const eligiblePlayers = room.players.filter(p => p.chips >= MIN_BET);
+        const eligiblePlayers = room.players.filter(p => !p.isEliminated);
         if (eligiblePlayers.length < 3) {
-            return socket.emit('errorMsg', '至少需要 3 名积分≥10的玩家才能开局！');
+            return socket.emit('errorMsg', '至少需要 3 名未淘汰的玩家才能开局！');
         }
 
         const deck = shuffleDeck(createDeck());
@@ -516,10 +535,10 @@ io.on('connection', (socket) => {
         room.roundCount = 1;
         room.actedInRoundIds = [];
         room.winnerInfo = null;
-        room.logs = [`🎲 第 1 轮开始！已公平发牌并锁定手牌，存活玩家扣除底注 ${MIN_BET} 积分`];
+        room.logs = [`🎲 第 1 轮开始！已发牌并锁定手牌，参战玩家扣除底注 ${MIN_BET} 积分（允许借积分成负分）`];
 
         room.players.forEach(p => {
-            if (p.chips >= MIN_BET) {
+            if (!p.isEliminated) {
                 p.chips -= MIN_BET;
                 room.pot += MIN_BET;
                 p.cards = Object.freeze([
@@ -529,15 +548,16 @@ io.on('connection', (socket) => {
                 ]);
                 p.hasLooked = false;
                 p.isFolded = false;
-                p.isEliminated = false;
                 p.betInRound = MIN_BET;
             } else {
                 p.isFolded = true;
-                p.isEliminated = true;
                 p.cards = [];
                 p.betInRound = 0;
             }
         });
+
+        // 保存剩余牌堆供改牌放回/抽取
+        room.deck = deck;
 
         room.turnIndex = room.players.findIndex(p => !p.isFolded && !p.isEliminated);
         broadcastRoomState(room.roomId);
@@ -548,6 +568,7 @@ io.on('connection', (socket) => {
         if (!room || room.hostId !== socket.id) return;
 
         room.status = 'WAITING';
+        room.deck = [];
         room.pot = 0;
         room.currentBet = MIN_BET;
         room.roundCount = 1;
@@ -597,13 +618,11 @@ io.on('connection', (socket) => {
             nextTurn(room);
             broadcastRoomState(room.roomId);
         } else if (action === 'call') {
-            if (player.chips < callCost) {
-                return socket.emit('errorMsg', '积分不足以跟注，请选择弃牌！');
-            }
+            // 允许借积分扣成负数
             player.chips -= callCost;
             player.betInRound += callCost;
             room.pot += callCost;
-            room.logs.push(`💰 ${player.name} ${player.hasLooked ? '跟注' : '闷跟'} ${callCost} 积分`);
+            room.logs.push(`💰 ${player.name} ${player.hasLooked ? '跟注' : '闷跟'} ${callCost} 积分${player.chips < 0 ? `（当前负债 ${player.chips}）` : ''}`);
             advanceRoundIfNeeded(room, player.id);
             nextTurn(room);
             broadcastRoomState(room.roomId);
@@ -613,15 +632,13 @@ io.on('connection', (socket) => {
                 return socket.emit('errorMsg', `加注金额无效（需大于当前单注且不超过${MAX_BET}积分）！`);
             }
             const actualCost = player.hasLooked ? newBaseBet : Math.ceil(newBaseBet / 2);
-            if (player.chips < actualCost) {
-                return socket.emit('errorMsg', '你的积分不足以进行此加注！');
-            }
 
+            // 允许借积分加注，不受积分不足或他人筹码上限限制
             room.currentBet = newBaseBet;
             player.chips -= actualCost;
             player.betInRound += actualCost;
             room.pot += actualCost;
-            room.logs.push(`🔥 ${player.name} ${player.hasLooked ? '加注' : '闷加'}至单注 ${newBaseBet}（实付 ${actualCost} 积分）`);
+            room.logs.push(`🔥 ${player.name} ${player.hasLooked ? '加注' : '闷加'}至单注 ${newBaseBet}（实付 ${actualCost} 积分${player.chips < 0 ? `，当前负债 ${player.chips}` : ''}）`);
             advanceRoundIfNeeded(room, player.id);
             nextTurn(room);
             broadcastRoomState(room.roomId);
@@ -630,10 +647,8 @@ io.on('connection', (socket) => {
             if (!target) {
                 return socket.emit('errorMsg', '无效的比牌目标！');
             }
-            if (player.chips < callCost) {
-                return socket.emit('errorMsg', '积分不足以发起比牌！');
-            }
 
+            // 允许借积分比牌
             player.chips -= callCost;
             player.betInRound += callCost;
             room.pot += callCost;
@@ -644,10 +659,12 @@ io.on('connection', (socket) => {
             let actedIdForRound = player.id;
             if (myScore > targetScore) {
                 target.isEliminated = true;
+                target.isFolded = true;
                 room.actedInRoundIds = room.actedInRoundIds.filter(id => id !== target.id);
                 room.logs.push(`⚔️ ${player.name} 找 ${target.name} 比牌，【${player.name}】获胜！`);
             } else {
                 player.isEliminated = true;
+                player.isFolded = true;
                 room.actedInRoundIds = room.actedInRoundIds.filter(id => id !== player.id);
                 actedIdForRound = null;
                 room.logs.push(`⚔️ ${player.name} 找 ${target.name} 比牌，【${target.name}】获胜！`);
@@ -688,7 +705,7 @@ io.on('connection', (socket) => {
                 if (room.status === 'PLAYING') {
                     advanceRoundIfNeeded(room, null);
                 }
-                if (room.status === 'SHOWDOWN' && room.players.filter(p => p.chips >= MIN_BET).length < 3) {
+                if (room.status === 'SHOWDOWN' && room.players.filter(p => !p.isEliminated).length < 3) {
                     endRound(room, null);
                 } else {
                     broadcastRoomState(roomId);
