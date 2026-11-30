@@ -1790,12 +1790,12 @@
                 bottomDock.classList.remove('my-turn-dock');
             }
 
-            btnLook.disabled = me.hasLooked;
-            btnCall.disabled = !isMyTurn || me.chips < callCost;
-            btnCall.innerText = `💰 ${me.hasLooked ? '跟注' : '闷跟'} (${callCost})`;
-            btnRaise.disabled = !isMyTurn || currentState.currentBet >= 500;
-            btnCompare.disabled = !isMyTurn || me.chips < callCost;
-            btnFold.disabled = !isMyTurn;
+           btnLook.disabled = me.hasLooked;
+           btnCall.disabled = !isMyTurn;
+           btnCall.innerText = ` 💰 ${me.hasLooked ? '跟注' : '闷跟'} (${callCost})`;
+           btnRaise.disabled = !isMyTurn || currentState.currentBet >= 500;
+           btnCompare.disabled = !isMyTurn;
+           btnFold.disabled = !isMyTurn;
         }
 
         initQuoteBar();
